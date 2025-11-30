@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { get, set } from 'idb-keyval';
 import Sidebar from './components/Sidebar';
 import ChatInterface from './components/ChatInterface';
 import PreviewArea from './components/PreviewArea';
@@ -21,6 +22,53 @@ function App() {
   // Modals state
   // Modals state
   const [showApiKeys, setShowApiKeys] = useState(false);
+  const [directoryHandle, setDirectoryHandle] = useState(null);
+  const [folderPermission, setFolderPermission] = useState('none'); // 'none', 'prompt', 'granted'
+
+  // Load directory handle from IDB on mount
+  useEffect(() => {
+    const loadHandle = async () => {
+      try {
+        const handle = await get('directoryHandle');
+        if (handle) {
+          setDirectoryHandle(handle);
+          const perm = await handle.queryPermission({ mode: 'readwrite' });
+          setFolderPermission(perm);
+        }
+      } catch (err) {
+        console.error("Error loading directory handle:", err);
+      }
+    };
+    loadHandle();
+  }, []);
+
+  const handleConnectFolder = async () => {
+    try {
+      // If we already have a handle (from IDB), try to verify permission first
+      if (directoryHandle) {
+        const perm = await directoryHandle.queryPermission({ mode: 'readwrite' });
+        if (perm === 'granted') {
+          setFolderPermission('granted');
+          return; // Already connected
+        }
+        if (perm === 'prompt') {
+          const newPerm = await directoryHandle.requestPermission({ mode: 'readwrite' });
+          setFolderPermission(newPerm);
+          if (newPerm === 'granted') {
+            return; // Reconnected
+          }
+        }
+      }
+
+      // If no handle or permission denied, ask for new folder
+      const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      setDirectoryHandle(handle);
+      setFolderPermission('granted');
+      await set('directoryHandle', handle);
+    } catch (err) {
+      console.error("Error connecting folder:", err);
+    }
+  };
 
   // API Keys state
   const [apiKeys, setApiKeys] = useState(() => {
@@ -159,6 +207,38 @@ function App() {
           }
           return newMessages;
         });
+
+        // Save to local folder if connected
+        if (directoryHandle && folderPermission === 'granted') {
+          try {
+            // Fetch video blob
+            const videoRes = await fetch(url);
+            const videoBlob = await videoRes.blob();
+
+            // Fetch thumbnail blob
+            // Assuming thumbnail URL structure matches backend logic
+            const thumbnailUrl = url.replace('/videos/', '/thumbnails/').replace('.mp4', '.png');
+            const thumbRes = await fetch(thumbnailUrl);
+            const thumbBlob = await thumbRes.blob();
+
+            // Save video
+            const videoFileHandle = await directoryHandle.getFileHandle(`${filename}.mp4`, { create: true });
+            const videoWritable = await videoFileHandle.createWritable();
+            await videoWritable.write(videoBlob);
+            await videoWritable.close();
+
+            // Save thumbnail
+            const thumbFileHandle = await directoryHandle.getFileHandle(`${filename}.png`, { create: true });
+            const thumbWritable = await thumbFileHandle.createWritable();
+            await thumbWritable.write(thumbBlob);
+            await thumbWritable.close();
+
+            console.log("Saved to local folder");
+          } catch (err) {
+            console.error("Error saving to local folder:", err);
+            alert("Failed to save to local folder: " + err.message);
+          }
+        }
       } else {
         console.error("Render error:", data);
         alert(`Rendering failed: ${data.message}`);
@@ -213,9 +293,30 @@ function App() {
     }
   };
 
+
+
   return (
     <div className="flex h-screen bg-slate-950 text-slate-50 font-sans overflow-hidden relative">
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} onOpenApiKeys={() => setShowApiKeys(true)} />
+      <Sidebar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        onOpenApiKeys={() => setShowApiKeys(true)}
+        onConnectFolder={handleConnectFolder}
+        folderPermission={folderPermission}
+      />
+
+      {/* Reconnection Prompt Banner */}
+      {folderPermission === 'prompt' && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 bg-amber-500/10 border border-amber-500/20 text-amber-200 px-4 py-2 rounded-full flex items-center gap-3 backdrop-blur-md shadow-lg animate-in fade-in slide-in-from-top-4">
+          <span className="text-sm font-medium">Local folder disconnected</span>
+          <button
+            onClick={handleConnectFolder}
+            className="text-xs bg-amber-500 text-black px-3 py-1 rounded-full font-bold hover:bg-amber-400 transition-colors"
+          >
+            Reconnect
+          </button>
+        </div>
+      )}
 
       {showApiKeys && (
         <ApiKeysModal
@@ -260,7 +361,7 @@ function App() {
           </>
         ) : (
           <div className="w-full h-full">
-            <Library onSelectVideo={handleSelectVideo} />
+            <Library onSelectVideo={handleSelectVideo} directoryHandle={folderPermission === 'granted' ? directoryHandle : null} />
           </div>
         )}
       </main>

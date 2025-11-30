@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Play, Clock, Film, Grid, Search } from 'lucide-react';
 
-export default function Library({ onSelectVideo }) {
+export default function Library({ onSelectVideo, directoryHandle }) {
     const [videos, setVideos] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
@@ -11,17 +11,60 @@ export default function Library({ onSelectVideo }) {
     );
 
     useEffect(() => {
-        fetch(`${import.meta.env.VITE_API_URL}/api/library`)
-            .then(res => res.json())
-            .then(data => {
-                setVideos(data.videos);
-                setLoading(false);
-            })
-            .catch(err => {
-                console.error("Failed to fetch library", err);
-                setLoading(false);
-            });
-    }, []);
+        let isMounted = true;
+        const objectUrls = [];
+
+        const loadVideos = async () => {
+            setLoading(true);
+            try {
+                if (directoryHandle) {
+                    const localVideos = [];
+                    for await (const entry of directoryHandle.values()) {
+                        if (entry.kind === 'file' && entry.name.endsWith('.mp4')) {
+                            const file = await entry.getFile();
+                            const videoUrl = URL.createObjectURL(file);
+                            objectUrls.push(videoUrl);
+
+                            let thumbnailUrl = null;
+                            try {
+                                const thumbName = entry.name.replace('.mp4', '.png');
+                                const thumbHandle = await directoryHandle.getFileHandle(thumbName);
+                                const thumbFile = await thumbHandle.getFile();
+                                thumbnailUrl = URL.createObjectURL(thumbFile);
+                                objectUrls.push(thumbnailUrl);
+                            } catch (e) {
+                                // No thumbnail found, ignore
+                            }
+
+                            localVideos.push({
+                                name: entry.name,
+                                url: videoUrl,
+                                thumbnail: thumbnailUrl,
+                                isLocal: true
+                            });
+                        }
+                    }
+                    if (isMounted) setVideos(localVideos);
+                } else {
+                    const res = await fetch(`${import.meta.env.VITE_API_URL}/api/library`);
+                    const data = await res.json();
+                    if (isMounted) setVideos(data.videos);
+                }
+            } catch (err) {
+                console.error("Failed to load library", err);
+            } finally {
+                if (isMounted) setLoading(false);
+            }
+        };
+
+        loadVideos();
+
+        return () => {
+            isMounted = false;
+            // Cleanup object URLs
+            objectUrls.forEach(url => URL.revokeObjectURL(url));
+        };
+    }, [directoryHandle]);
 
     if (loading) {
         return (
@@ -73,7 +116,7 @@ export default function Library({ onSelectVideo }) {
                             </div>
 
                             <img
-                                src={`${import.meta.env.VITE_API_URL}${video.thumbnail}`}
+                                src={video.isLocal ? (video.thumbnail || "https://placehold.co/600x400/18181b/a1a1aa?text=No+Thumbnail") : `${import.meta.env.VITE_API_URL}${video.thumbnail}`}
                                 alt={video.name}
                                 className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-opacity duration-300"
                                 onError={(e) => {

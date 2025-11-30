@@ -1,8 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, Library, Settings, Video, Box, KeyRound, LogOut } from 'lucide-react';
+import { MessageSquare, Library, Settings, Video, Box, KeyRound, LogOut, FolderInput, FolderCheck, FolderSync } from 'lucide-react';
 import clsx from 'clsx';
 
-export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys }) {
+import ttmLogo from '../assets/ttm_logo.svg';
+
+export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys, onConnectFolder, folderPermission }) {
     const [showMenu, setShowMenu] = useState(false);
     const menuRef = useRef(null);
 
@@ -26,8 +28,8 @@ export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys }) {
     return (
         <div className="w-16 h-screen bg-zinc-950 border-r border-zinc-800 flex flex-col items-center py-6 z-50">
             <div className="mb-8">
-                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-lg shadow-white/5">
-                    <Box size={20} className="text-zinc-950 fill-zinc-950" />
+                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-lg shadow-white/5 overflow-hidden">
+                    <img src={ttmLogo} alt="TTM Logo" className="w-full h-full object-contain" />
                 </div>
             </div>
 
@@ -65,6 +67,27 @@ export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys }) {
                             >
                                 <KeyRound size={16} />
                                 Manage API Keys
+                            </button>
+                            <button
+                                onClick={() => {
+                                    onConnectFolder();
+                                    setShowMenu(false);
+                                }}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-sm text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded-lg transition-colors"
+                            >
+                                {folderPermission === 'granted' ? (
+                                    <FolderCheck size={16} className="text-green-500" />
+                                ) : folderPermission === 'prompt' ? (
+                                    <FolderSync size={16} className="text-amber-500" />
+                                ) : (
+                                    <FolderInput size={16} />
+                                )}
+
+                                {folderPermission === 'granted'
+                                    ? 'Folder Connected'
+                                    : folderPermission === 'prompt'
+                                        ? 'Reconnect Folder'
+                                        : 'Connect Folder'}
                             </button>
                             {/* Placeholder for future settings */}
                             {/* <button
