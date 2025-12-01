@@ -16,11 +16,12 @@ import (
 )
 
 type RenderRequest struct {
-	Code     string `json:"code"`
-	Filename string `json:"filename"`
-	Quality  string `json:"quality"` // low, medium, high
-	Model    string `json:"model,omitempty"`
-	Provider string `json:"provider,omitempty"`
+	Code       string `json:"code"`
+	Filename   string `json:"filename"`
+	Quality    string `json:"quality"` // low, medium, high
+	Model      string `json:"model,omitempty"`
+	Provider   string `json:"provider,omitempty"`
+	OutputType string `json:"output_type,omitempty"` // "video" or "image"
 }
 
 type RenderResponse struct {
@@ -42,6 +43,8 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	fmt.Printf("Render Request: Filename=%s, Quality=%s, OutputType=%s\n", req.Filename, req.Quality, req.OutputType)
+
 	// Sanitize filename
 	filename := sanitizeFilename(req.Filename)
 	if filename == "" {
@@ -60,7 +63,21 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 		qualityFolder = "1080p60"
 	}
 
-	outputFilename := fmt.Sprintf("%s.mp4", filename)
+	isImage := req.OutputType == "image"
+	if isImage {
+		qualityFlag = "-s" // Save last frame
+		// For images, Manim saves to "images" folder inside media_dir usually, or just alongside video if configured.
+		// Default structure: media_dir/images/scene_name/GenScene.png
+		// But with -o outputFilename, it might behave differently.
+		// Let's verify behavior. Usually -s -o filename.png works.
+	}
+
+	extension := ".mp4"
+	if isImage {
+		extension = ".png"
+	}
+
+	outputFilename := fmt.Sprintf("%s%s", filename, extension)
 	sceneID := uuid.New().String()
 	codeFilename := fmt.Sprintf("temp_code/%s.py", sceneID)
 
@@ -87,7 +104,13 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 		// manim -qm -o output.mp4 --media_dir generated_videos temp_code/scene.py GenScene
 		manimPath := "manim"
 
-		cmd := exec.Command(manimPath, qualityFlag, "-o", outputFilename, "--media_dir", "generated_videos", codeFilename, "GenScene")
+		args := []string{qualityFlag, "-o", outputFilename, "--media_dir", "generated_videos", codeFilename, "GenScene"}
+
+		// If image, we use -s (set above) which renders the last frame.
+		// We rely on -o to name the file correctly with .png extension.
+
+		fmt.Printf("Running Manim with args: %v\n", args)
+		cmd := exec.Command(manimPath, args...)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -100,25 +123,56 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 
 		if err == nil {
 			// Success!
-			// Find the file
-			// Expected: generated_videos/videos/sceneID/qualityFolder/outputFilename
-			expectedPath := filepath.Join("generated_videos", "videos", sceneID, qualityFolder, outputFilename)
-			finalPath := filepath.Join("generated_videos", outputFilename)
+			if isImage {
+				// For images, Manim usually outputs to media_dir/images/scene_name/GenScene.png
+				// OR if -o is specified, it might put it in media_dir/images/outputFilename
 
-			if _, err := os.Stat(expectedPath); err == nil {
-				os.Rename(expectedPath, finalPath)
-				generateThumbnail(finalPath, filename)
-				json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/videos/" + outputFilename})
-				return
-			}
+				// We want to move it to generated_videos/images/outputFilename
 
-			// Fallback check for GenScene.mp4
-			altPath := filepath.Join("generated_videos", "videos", sceneID, qualityFolder, "GenScene.mp4")
-			if _, err := os.Stat(altPath); err == nil {
-				os.Rename(altPath, finalPath)
-				generateThumbnail(finalPath, filename)
-				json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/videos/" + outputFilename})
-				return
+				possiblePaths := []string{
+					filepath.Join("generated_videos", "images", sceneID, outputFilename),
+					filepath.Join("generated_videos", "images", outputFilename),
+					filepath.Join("generated_videos", outputFilename),
+				}
+
+				finalPath := filepath.Join("generated_videos", "images", outputFilename)
+
+				found := false
+				for _, p := range possiblePaths {
+					if _, err := os.Stat(p); err == nil {
+						os.Rename(p, finalPath)
+						found = true
+						break
+					}
+				}
+
+				if found {
+					json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/images/" + outputFilename})
+					return
+				}
+			} else {
+				// Video handling
+				// Manim outputs to media_dir/videos/scene_name/quality/outputFilename
+				// We want to move it to generated_videos/videos/outputFilename
+
+				expectedPath := filepath.Join("generated_videos", "videos", sceneID, qualityFolder, outputFilename)
+				finalPath := filepath.Join("generated_videos", "videos", outputFilename)
+
+				if _, err := os.Stat(expectedPath); err == nil {
+					os.Rename(expectedPath, finalPath)
+					generateThumbnail(finalPath, filename)
+					json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/videos/" + outputFilename})
+					return
+				}
+
+				// Fallback check for GenScene.mp4
+				altPath := filepath.Join("generated_videos", "videos", sceneID, qualityFolder, "GenScene.mp4")
+				if _, err := os.Stat(altPath); err == nil {
+					os.Rename(altPath, finalPath)
+					generateThumbnail(finalPath, filename)
+					json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/videos/" + outputFilename})
+					return
+				}
 			}
 		}
 

@@ -95,6 +95,15 @@ func HandleChat(w http.ResponseWriter, r *http.Request) {
 
 func cleanResponse(text string) string {
 	text = strings.TrimSpace(text)
+	// Find first '{' and last '}'
+	start := strings.Index(text, "{")
+	end := strings.LastIndex(text, "}")
+
+	if start != -1 && end != -1 && end > start {
+		return text[start : end+1]
+	}
+
+	// Fallback to existing logic if no braces found (though likely invalid JSON)
 	if strings.HasPrefix(text, "```json") {
 		text = text[7:]
 	} else if strings.HasPrefix(text, "```") {

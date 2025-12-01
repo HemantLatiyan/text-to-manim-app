@@ -13,10 +13,15 @@ function App() {
   const [code, setCode] = useState('');
   const [filename, setFilename] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
+  const [mediaType, setMediaType] = useState('video'); // 'video' or 'image'
   const [quality, setQuality] = useState('medium'); // low, medium, high
+  const [outputType, setOutputType] = useState('video'); // 'video' or 'image'
   const [model, setModel] = useState('gemini-2.5-flash'); // Default model
+  const [mobileTab, setMobileTab] = useState('chat'); // 'chat' or 'preview'
+  const [loadingStage, setLoadingStage] = useState('idle'); // 'idle', 'generating', 'rendering', 'complete', 'error'
   const [isLoading, setIsLoading] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
 
   // Modals state
@@ -84,7 +89,6 @@ function App() {
     }
   }, [apiKeys]);
 
-  const [previewTab, setPreviewTab] = useState('preview'); // 'preview' or 'code'
 
   // History Management
   const [sessions, setSessions] = useState(() => {
@@ -135,6 +139,7 @@ function App() {
     // Add user message
     setMessages(prev => [...prev, { role: 'user', content: prompt }]);
     setIsLoading(true);
+    setLoadingStage('generating');
 
     try {
       const response = await fetch(`${import.meta.env.VITE_API_URL}/api/chat`, {
@@ -162,22 +167,38 @@ function App() {
           code: data.code,
           filename: data.filename
         }]);
+
+        // Auto-render
+        setLoadingStage('rendering');
+        await handleRender(data.code, data.filename || 'animation'); // Pass code directly to avoid stale state
+
       } else if (data.error) {
         setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${data.error}` }]);
+        setLoadingStage('error');
       } else {
         setMessages(prev => [...prev, { role: 'assistant', content: 'Sorry, I could not generate code for that request.' }]);
+        setLoadingStage('error');
       }
     } catch (error) {
       console.error("Error sending message:", error);
       setMessages(prev => [...prev, { role: 'assistant', content: `Error communicating with the server: ${error.message}` }]);
+      setLoadingStage('error');
     } finally {
       setIsLoading(false);
+      if (loadingStage !== 'rendering') { // If we didn't start rendering, reset to idle (or error state persists until next action? let's just keep it simple)
+        // Actually, if we are rendering, handleRender will manage the state. 
+        // If we are NOT rendering (error or no code), we should reset or leave it.
+        // Let's rely on handleRender to set it to complete/idle.
+        if (!code) setLoadingStage('idle');
+      }
     }
   };
 
-  const handleRender = async () => {
-    if (!code) return;
+  const handleRender = async (codeToRender = code, filenameToRender = filename) => {
+    if (!codeToRender) return;
     setIsRendering(true);
+    setLoadingStage('rendering');
+    setMobileTab('preview'); // Switch to preview on mobile
 
     try {
       const response = await fetch(`${import.meta.env.VITE_API_URL}/api/render`, {
@@ -186,7 +207,7 @@ function App() {
           'Content-Type': 'application/json',
           'X-Gemini-Api-Key': apiKeys.google
         },
-        body: JSON.stringify({ code, filename, quality, model }),
+        body: JSON.stringify({ code: codeToRender, filename: filenameToRender, quality, model, output_type: outputType }),
       });
 
       const data = await response.json();
@@ -194,14 +215,16 @@ function App() {
       if (data.status === 'success') {
         const url = `${import.meta.env.VITE_API_URL}${data.video_url}`;
         setVideoUrl(url);
+        setLoadingStage('complete');
 
         // Update the last assistant message with the video URL if it matches the code
         setMessages(prev => {
           const newMessages = [...prev];
           // Find the last assistant message with matching code
           for (let i = newMessages.length - 1; i >= 0; i--) {
-            if (newMessages[i].role === 'assistant' && newMessages[i].code === code) {
+            if (newMessages[i].role === 'assistant' && newMessages[i].code === codeToRender) {
               newMessages[i].videoUrl = url;
+              newMessages[i].outputType = outputType; // Store output type
               break;
             }
           }
@@ -211,61 +234,75 @@ function App() {
         // Save to local folder if connected
         if (directoryHandle && folderPermission === 'granted') {
           try {
-            // Fetch video blob
-            const videoRes = await fetch(url);
-            const videoBlob = await videoRes.blob();
+            // Fetch media blob
+            const mediaRes = await fetch(url);
+            const mediaBlob = await mediaRes.blob();
 
-            // Fetch thumbnail blob
-            // Assuming thumbnail URL structure matches backend logic
-            const thumbnailUrl = url.replace('/videos/', '/thumbnails/').replace('.mp4', '.png');
-            const thumbRes = await fetch(thumbnailUrl);
-            const thumbBlob = await thumbRes.blob();
+            if (outputType === 'image') {
+              const fileHandle = await directoryHandle.getFileHandle(`${filenameToRender}.png`, { create: true });
+              const writable = await fileHandle.createWritable();
+              await writable.write(mediaBlob);
+              await writable.close();
+            } else {
+              // Fetch thumbnail blob for video
+              const thumbnailUrl = url.replace('/videos/', '/thumbnails/').replace('.mp4', '.png');
+              const thumbRes = await fetch(thumbnailUrl);
+              const thumbBlob = await thumbRes.blob();
 
-            // Save video
-            const videoFileHandle = await directoryHandle.getFileHandle(`${filename}.mp4`, { create: true });
-            const videoWritable = await videoFileHandle.createWritable();
-            await videoWritable.write(videoBlob);
-            await videoWritable.close();
+              // Save video
+              const videoFileHandle = await directoryHandle.getFileHandle(`${filenameToRender}.mp4`, { create: true });
+              const videoWritable = await videoFileHandle.createWritable();
+              await videoWritable.write(mediaBlob);
+              await videoWritable.close();
 
-            // Save thumbnail
-            const thumbFileHandle = await directoryHandle.getFileHandle(`${filename}.png`, { create: true });
-            const thumbWritable = await thumbFileHandle.createWritable();
-            await thumbWritable.write(thumbBlob);
-            await thumbWritable.close();
+              // Save thumbnail
+              const thumbFileHandle = await directoryHandle.getFileHandle(`${filenameToRender}.png`, { create: true });
+              const thumbWritable = await thumbFileHandle.createWritable();
+              await thumbWritable.write(thumbBlob);
+              await thumbWritable.close();
+            }
 
             console.log("Saved to local folder");
           } catch (err) {
             console.error("Error saving to local folder:", err);
-            alert("Failed to save to local folder: " + err.message);
+            // alert("Failed to save to local folder: " + err.message); // Suppress alert for better UX
           }
         }
       } else {
         console.error("Render error:", data);
         alert(`Rendering failed: ${data.message}`);
+        setLoadingStage('error');
       }
     } catch (error) {
       console.error("Error rendering:", error);
       alert("Error rendering video.");
+      setLoadingStage('error');
     } finally {
       setIsRendering(false);
+      // Keep 'complete' state for a bit or reset? 
+      // Let's reset to idle after a short delay so the UI can show "Done!"
+      setTimeout(() => setLoadingStage('idle'), 3000);
     }
   };
 
   const [selectedVideo, setSelectedVideo] = useState(null);
+  const [selectedMediaType, setSelectedMediaType] = useState('video');
 
-  const handleSelectVideo = (url) => {
+  const handleSelectVideo = (url, type = 'video') => {
     // Instead of switching tabs, open modal
     setSelectedVideo(url);
+    setSelectedMediaType(type);
   };
 
-  const handleViewResult = (viewCode, viewVideoUrl, targetTab = 'preview') => {
+  const handleViewResult = (viewCode, viewVideoUrl, type = 'video') => {
     setCode(viewCode);
     if (viewVideoUrl) {
       setVideoUrl(viewVideoUrl);
+      setMediaType(type);
+      setMobileTab('preview'); // Switch to preview on mobile
     } else {
       setVideoUrl('');
     }
-    setPreviewTab(targetTab);
   };
 
   const handleNewChat = () => {
@@ -282,6 +319,7 @@ function App() {
     setCode(session.code || '');
     setFilename(session.filename || '');
     setVideoUrl(session.videoUrl || '');
+    setMediaType(session.outputType || 'video');
     setModel(session.model || 'gemini-2.5-flash');
   };
 
@@ -296,13 +334,19 @@ function App() {
 
 
   return (
-    <div className="flex h-screen bg-slate-950 text-slate-50 font-sans overflow-hidden relative">
+    <div className="flex flex-col md:flex-row h-dvh bg-slate-950 text-slate-50 font-sans overflow-hidden relative">
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={(tab) => {
+          setActiveTab(tab);
+          setMobileTab('chat'); // Reset to chat view when switching main tabs
+          setIsSidebarOpen(false); // Close sidebar on selection
+        }}
         onOpenApiKeys={() => setShowApiKeys(true)}
         onConnectFolder={handleConnectFolder}
         folderPermission={folderPermission}
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
       />
 
       {/* Reconnection Prompt Banner */}
@@ -326,16 +370,19 @@ function App() {
         />
       )}
 
-      <main className="flex-1 flex overflow-hidden">
+      <main className="flex-1 flex flex-col md:flex-row overflow-hidden relative">
         {activeTab === 'chat' ? (
           <>
-            <div className="w-1/2 min-w-[350px] border-r border-zinc-800">
+            <div className={`w-full md:w-1/2 min-w-[350px] border-r border-zinc-800 h-full ${mobileTab === 'chat' ? 'block' : 'hidden md:block'}`}>
               <ChatInterface
                 messages={messages}
                 onSendMessage={handleSendMessage}
                 isLoading={isLoading}
+                loadingStage={loadingStage}
                 quality={quality}
                 setQuality={setQuality}
+                outputType={outputType}
+                setOutputType={setOutputType}
                 model={model}
                 setModel={setModel}
                 onViewResult={handleViewResult}
@@ -346,22 +393,30 @@ function App() {
                 currentSessionId={currentSessionId}
                 onLoadSession={handleLoadSession}
                 onDeleteSession={handleDeleteSession}
+                onToggleSidebar={() => setIsSidebarOpen(true)}
               />
             </div>
-            <div className="w-1/2 flex-1">
+            <div className={`w-full md:w-1/2 flex-1 h-full ${mobileTab === 'preview' ? 'block' : 'hidden md:block'}`}>
               <PreviewArea
                 code={code}
                 videoUrl={videoUrl}
+                mediaType={mediaType}
+                outputType={outputType}
                 isRendering={isRendering}
                 onRender={handleRender}
-                activeTab={previewTab}
-                onTabChange={setPreviewTab}
+                activeTab="preview"
+                onEnlarge={handleSelectVideo}
+                onBack={() => setMobileTab('chat')}
               />
             </div>
           </>
         ) : (
           <div className="w-full h-full">
-            <Library onSelectVideo={handleSelectVideo} directoryHandle={folderPermission === 'granted' ? directoryHandle : null} />
+            <Library
+              onSelectVideo={handleSelectVideo}
+              directoryHandle={folderPermission === 'granted' ? directoryHandle : null}
+              onToggleSidebar={() => setIsSidebarOpen(true)}
+            />
           </div>
         )}
       </main>
@@ -369,13 +424,21 @@ function App() {
       {/* Video Modal */}
       {selectedVideo && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-8" onClick={() => setSelectedVideo(null)}>
-          <div className="relative w-full max-w-5xl aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl border border-zinc-800" onClick={e => e.stopPropagation()}>
-            <video
-              src={`${import.meta.env.VITE_API_URL}${selectedVideo}`}
-              controls
-              autoPlay
-              className="w-full h-full"
-            />
+          <div className="relative w-full max-w-5xl aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 flex items-center justify-center" onClick={e => e.stopPropagation()}>
+            {selectedMediaType === 'image' || selectedVideo.endsWith('.png') ? (
+              <img
+                src={selectedVideo.startsWith('blob:') || selectedVideo.startsWith('http') ? selectedVideo : `${import.meta.env.VITE_API_URL}${selectedVideo}`}
+                alt="Preview"
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <video
+                src={selectedVideo.startsWith('blob:') || selectedVideo.startsWith('http') ? selectedVideo : `${import.meta.env.VITE_API_URL}${selectedVideo}`}
+                controls
+                autoPlay
+                className="w-full h-full"
+              />
+            )}
             <button
               onClick={() => setSelectedVideo(null)}
               className="absolute top-4 right-4 p-2 bg-black/50 text-white rounded-full hover:bg-black/70 transition-colors"

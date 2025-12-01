@@ -15,14 +15,19 @@ import (
 
 func main() {
 	// Create required directories
+	os.MkdirAll("generated_videos/videos", 0755)
+	os.MkdirAll("generated_videos/images", 0755)
 	os.MkdirAll("generated_videos/thumbnails", 0755)
 	os.MkdirAll("temp_code", 0755)
 
 	mux := http.NewServeMux()
 
 	// Static file serving
-	videoFs := http.FileServer(http.Dir("generated_videos"))
+	videoFs := http.FileServer(http.Dir("generated_videos/videos"))
 	mux.Handle("/videos/", http.StripPrefix("/videos/", videoFs))
+
+	imageFs := http.FileServer(http.Dir("generated_videos/images"))
+	mux.Handle("/images/", http.StripPrefix("/images/", imageFs))
 
 	thumbFs := http.FileServer(http.Dir("generated_videos/thumbnails"))
 	mux.Handle("/thumbnails/", http.StripPrefix("/thumbnails/", thumbFs))
@@ -31,6 +36,9 @@ func main() {
 	mux.HandleFunc("/api/chat", handlers.HandleChat)
 	mux.HandleFunc("/api/render", handlers.HandleRender)
 	mux.HandleFunc("/api/library", handlers.HandleLibrary)
+	mux.HandleFunc("/api/library/rename", handlers.HandleRename)
+	mux.HandleFunc("/api/library/delete", handlers.HandleDelete)
+	mux.HandleFunc("/api/enhance", handlers.HandleEnhance)
 	mux.HandleFunc("/", handleRoot)
 
 	// CORS setup
