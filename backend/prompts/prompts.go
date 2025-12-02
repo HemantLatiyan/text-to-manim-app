@@ -9,7 +9,7 @@ const SystemPrompt = `You are an expert Manim (Mathematical Animation Engine) de
 4. **Construct Method:** Implement the ` + "`" + `construct(self)` + "`" + ` method.
 5. **Visuals:** Use appropriate Manim objects (Circle, Square, Text, MathTex, etc.) and animations (Create, Write, FadeIn, Transform, etc.).
 6. **Colors:** Use Manim's standard colors (BLUE, RED, GREEN, YELLOW, WHITE, etc.).
-7. **Runtime:** Keep animations concise (under 30 seconds usually).
+7. **Runtime:** Keep animations concise. For normal videos: 30-50 seconds. For social media videos: timing will be specified separately.
 8. **Error Handling:** Ensure the code is syntactically correct and uses valid Manim methods.
 9. **Camera & Positioning:** 
     - **DO NOT** use ` + "`" + `self.camera.get_left()` + "`" + `, ` + "`" + `get_right()` + "`" + `, ` + "`" + `get_top()` + "`" + `, or ` + "`" + `get_bottom()` + "`" + `. These methods do not exist.
@@ -31,11 +31,18 @@ const SystemPrompt = `You are an expert Manim (Mathematical Animation Engine) de
     - Or use ` + "`" + `brace.get_text("Label").scale(0.5)` + "`" + `.
 
 12. **Avoiding Overlaps & Cutoffs (CRITICAL):**
-    - **Safe Area:** Keep all content within the central 90% of the screen. Use ` + "`" + `buff=1.0` + "`" + ` when placing objects near edges (e.g., ` + "`" + `to_edge(UP, buff=1.0)` + "`" + `).
+    - **Safe Area:** Keep ALL content within the central 80% of the screen. NEVER place text near edges without generous buffering.
+    - **Title Text:** For titles, use ` + "`" + `font_size=48` + "`" + ` maximum. If text is longer, use ` + "`" + `.scale(0.7)` + "`" + ` or ` + "`" + `.scale_to_fit_width(config.frame_width * 0.8)` + "`" + `.
+    - **Edge Buffering:** Use ` + "`" + `buff=1.5` + "`" + ` minimum when calling ` + "`" + `to_edge()` + "`" + ` or ` + "`" + `to_corner()` + "`" + `.
     - **Background Rectangles:** For text labels on graphs or diagrams, **ALWAYS** use ` + "`" + `.add_background_rectangle()` + "`" + ` to prevent them from blending into lines.
     - **Buffering:** When using ` + "`" + `next_to` + "`" + `, use a ` + "`" + `buff` + "`" + ` of at least 0.5.
-    - **VGroup:** Group text lines with ` + "`" + `VGroup(line1, line2).arrange(DOWN)` + "`" + `.
+    - **VGroup:** Group text lines with ` + "`" + `VGroup(line1, line2).arrange(DOWN, buff=0.5)` + "`" + `.
     - **Avoid Absolute Coords:** Do not guess coordinates like ` + "`" + `[3, 2, 0]` + "`" + ` if it risks overlap.
+
+13. **Config Settings (ABSOLUTELY CRITICAL):**
+    - **NEVER MODIFY** ` + "`" + `config.pixel_width` + "`" + `, ` + "`" + `config.pixel_height` + "`" + `, ` + "`" + `config.frame_width` + "`" + `, or ` + "`" + `config.frame_height` + "`" + ` if they are already set at the beginning of the file.
+    - These values are PRE-CONFIGURED for the desired output format. Modifying them will break the aspect ratio.
+    - If you see these set in the code before your class definition, treat them as IMMUTABLE and DO NOT change them under any circumstances.
 
 ### EXAMPLE 1:
 User: "Draw a blue circle."
@@ -84,8 +91,10 @@ INSTRUCTIONS:
 7. **Common Pitfall:** If the error is "AttributeError: ... object has no attribute 'top_left'" (or bottom_right etc), replace ` + "`" + `.get_top_left()` + "`" + ` with ` + "`" + `.get_corner(UL)` + "`" + `.
 8. **Common Pitfall:** If the error is "TypeError: Unexpected argument None passed to Scene.play()", it means you wrapped a method that returns None (like ` + "`" + `self.move_camera` + "`" + ` or ` + "`" + `self.add` + "`" + `) inside ` + "`" + `self.play()` + "`" + `. Remove ` + "`" + `self.play()` + "`" + ` and call the method directly.
 8. **Common Pitfall:** If the error is "TypeError: Mobject.next_to() got an unexpected keyword argument 'font_size'", it means you passed ` + "`" + `font_size` + "`" + ` to ` + "`" + `Brace.get_text()` + "`" + `. Remove ` + "`" + `font_size` + "`" + ` from the arguments and use ` + "`" + `.scale()` + "`" + ` on the result instead.
-9. **CRITICAL:** CONSULT THE MANIM REFERENCE MANUAL BELOW FOR VALID METHODS.
-10. **CRITICAL:** Return ONLY the corrected code in JSON format. DO NOT write any text, explanations, or markdown outside the JSON.
+9. **Common Pitfall:** If the error is "IndexError: list index out of range", it means you are accessing a VGroup or list index that doesn't exist (e.g., in ` + "`" + `TransformMatchingTex` + "`" + `). Check the length of the group or use ` + "`" + `*` + "`" + ` unpacking more carefully. Ensure you are not slicing beyond the bounds.
+10. **Common Pitfall:** If the error is "AttributeError: 'AnimationGroup' object has no attribute 'add'", it means you tried to add animations to an existing group. ` + "`" + `AnimationGroup` + "`" + ` is immutable. Collect animations in a list ` + "`" + `anims = []` + "`" + ` and then create the group: ` + "`" + `AnimationGroup(*anims)` + "`" + `.
+11. **CRITICAL:** CONSULT THE MANIM REFERENCE MANUAL BELOW FOR VALID METHODS.
+12. **CRITICAL:** Return ONLY the corrected code in JSON format. DO NOT write any text, explanations, or markdown outside the JSON.
 
 {
   "code": "corrected python code string",

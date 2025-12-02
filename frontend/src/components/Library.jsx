@@ -17,30 +17,74 @@ export default function Library({ onSelectVideo, directoryHandle, onToggleSideba
         try {
             if (directoryHandle) {
                 // Local rename
-                const oldFileHandle = await directoryHandle.getFileHandle(oldName);
+                // Determine subdirectory
+                let subDirHandle = directoryHandle;
+                let subDirName = '';
+
+                if (oldName.endsWith('.mp4')) {
+                    try {
+                        subDirHandle = await directoryHandle.getDirectoryHandle('videos');
+                        subDirName = 'videos';
+                    } catch (e) {
+                        // Fallback to root if videos dir doesn't exist
+                        console.log("Videos dir not found, using root");
+                    }
+                } else if (oldName.endsWith('.png')) {
+                    try {
+                        subDirHandle = await directoryHandle.getDirectoryHandle('images');
+                        subDirName = 'images';
+                    } catch (e) {
+                        // Fallback to root
+                        console.log("Images dir not found, using root");
+                    }
+                }
+
+                // Check if file exists in the determined directory
+                try {
+                    await subDirHandle.getFileHandle(oldName);
+                } catch (e) {
+                    // If not found in subdir, maybe it's in root?
+                    if (subDirHandle !== directoryHandle) {
+                        try {
+                            subDirHandle = directoryHandle;
+                            await subDirHandle.getFileHandle(oldName);
+                        } catch (e2) {
+                            throw new Error("File not found");
+                        }
+                    } else {
+                        throw new Error("File not found");
+                    }
+                }
+
+                const oldFileHandle = await subDirHandle.getFileHandle(oldName);
                 // File System Access API doesn't support direct rename yet.
                 // We have to copy and delete.
                 const oldFile = await oldFileHandle.getFile();
-                const newFileHandle = await directoryHandle.getFileHandle(newName, { create: true });
+                const newFileHandle = await subDirHandle.getFileHandle(newName, { create: true });
                 const writable = await newFileHandle.createWritable();
                 await writable.write(oldFile);
                 await writable.close();
-                await directoryHandle.removeEntry(oldName);
+                await subDirHandle.removeEntry(oldName);
 
-                // Rename thumbnail if exists
+                // Rename thumbnail if exists (only for videos)
                 if (oldName.endsWith('.mp4')) {
                     try {
+                        // Thumbnails are usually in 'thumbnails' folder
+                        const thumbDirHandle = await directoryHandle.getDirectoryHandle('thumbnails');
+
                         const oldThumbName = oldName.replace('.mp4', '.png');
                         const newThumbName = newName.replace('.mp4', '.png');
-                        const oldThumbHandle = await directoryHandle.getFileHandle(oldThumbName);
+
+                        const oldThumbHandle = await thumbDirHandle.getFileHandle(oldThumbName);
                         const oldThumbFile = await oldThumbHandle.getFile();
-                        const newThumbHandle = await directoryHandle.getFileHandle(newThumbName, { create: true });
+                        const newThumbHandle = await thumbDirHandle.getFileHandle(newThumbName, { create: true });
                         const thumbWritable = await newThumbHandle.createWritable();
                         await thumbWritable.write(oldThumbFile);
                         await thumbWritable.close();
-                        await directoryHandle.removeEntry(oldThumbName);
+                        await thumbDirHandle.removeEntry(oldThumbName);
                     } catch (e) {
-                        // Ignore thumb error
+                        // Ignore thumb error - might not exist or be in root
+                        console.log("Thumbnail rename failed or not found:", e);
                     }
                 }
             } else {
@@ -55,7 +99,7 @@ export default function Library({ onSelectVideo, directoryHandle, onToggleSideba
             setRefreshTrigger(prev => prev + 1);
         } catch (err) {
             console.error("Rename failed:", err);
-            alert("Failed to rename file");
+            alert("Failed to rename file: " + err.message);
         }
     };
 
@@ -63,12 +107,41 @@ export default function Library({ onSelectVideo, directoryHandle, onToggleSideba
         try {
             if (directoryHandle) {
                 // Local delete
-                await directoryHandle.removeEntry(name);
+                // Determine subdirectory
+                let subDirHandle = directoryHandle;
+
+                if (name.endsWith('.mp4')) {
+                    try {
+                        subDirHandle = await directoryHandle.getDirectoryHandle('videos');
+                    } catch (e) {
+                        // Fallback to root
+                    }
+                } else if (name.endsWith('.png')) {
+                    try {
+                        subDirHandle = await directoryHandle.getDirectoryHandle('images');
+                    } catch (e) {
+                        // Fallback to root
+                    }
+                }
+
+                // Try to delete from subdir
+                try {
+                    await subDirHandle.removeEntry(name);
+                } catch (e) {
+                    // If failed, try root if we weren't already there
+                    if (subDirHandle !== directoryHandle) {
+                        await directoryHandle.removeEntry(name);
+                    } else {
+                        throw e;
+                    }
+                }
+
                 // Delete thumbnail if exists
                 if (name.endsWith('.mp4')) {
                     try {
+                        const thumbDirHandle = await directoryHandle.getDirectoryHandle('thumbnails');
                         const thumbName = name.replace('.mp4', '.png');
-                        await directoryHandle.removeEntry(thumbName);
+                        await thumbDirHandle.removeEntry(thumbName);
                     } catch (e) {
                         // Ignore
                     }

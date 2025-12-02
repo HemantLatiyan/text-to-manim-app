@@ -35,6 +35,7 @@ export default function ChatInterface({
     const [showHistory, setShowHistory] = useState(false);
     const [selectedProvider, setSelectedProvider] = useState('google');
     const [isEnhancing, setIsEnhancing] = useState(false);
+    const [isSocialMedia, setIsSocialMedia] = useState(false);
     const messagesEndRef = useRef(null);
 
     const scrollToBottom = () => {
@@ -51,7 +52,11 @@ export default function ChatInterface({
                     'Content-Type': 'application/json',
                     'X-Gemini-Api-Key': apiKeys.google // Use Google key for enhancement
                 },
-                body: JSON.stringify({ prompt: input, output_type: outputType })
+                body: JSON.stringify({
+                    prompt: input,
+                    output_type: outputType,
+                    is_social_media: isSocialMedia
+                })
             });
             const data = await res.json();
             if (data.enhanced_prompt) {
@@ -83,7 +88,7 @@ export default function ChatInterface({
             return;
         }
         if (input.trim() && !isLoading) {
-            onSendMessage(input);
+            onSendMessage(input, isSocialMedia);
             setInput('');
         }
     };
@@ -254,7 +259,7 @@ export default function ChatInterface({
                         </div> */}
                         <h2 className="text-3xl font-bold text-zinc-100 mb-3 tracking-tight">What would you like to animate?</h2>
                         <p className="text-zinc-500 mb-10 max-w-md text-base leading-relaxed">
-                            Describe a mathematical concept, physics simulation, or algorithm, and I'll generate the Manim code for you.
+                            Describe a mathematical concept, physics simulation, or algorithm, and I'll generate the video for you.
                         </p>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 w-full max-w-2xl">
@@ -301,9 +306,9 @@ export default function ChatInterface({
                                                 return null; // Hide code blocks for assistant
                                             }
                                             return !inline ? (
-                                                <div className="bg-zinc-950 text-zinc-300 rounded-xl p-4 my-3 border border-zinc-800/50 overflow-x-auto font-mono text-xs shadow-inner">
+                                                <span className="block bg-zinc-950 text-zinc-300 rounded-xl p-4 my-3 border border-zinc-800/50 overflow-x-auto font-mono text-xs shadow-inner">
                                                     {children}
-                                                </div>
+                                                </span>
                                             ) : (
                                                 <code className={clsx(
                                                     "px-1.5 py-0.5 rounded font-mono text-xs",
@@ -395,6 +400,21 @@ export default function ChatInterface({
 
                             {/* Right side: Controls + Send */}
                             <div className="flex items-center gap-2 md:gap-3 overflow-visible">
+                                {/* Social Media Toggle */}
+                                <button
+                                    type="button"
+                                    onClick={() => setIsSocialMedia(!isSocialMedia)}
+                                    className={clsx(
+                                        "flex items-center gap-2 text-[10px] md:text-xs font-medium rounded-lg md:rounded-xl px-2 md:px-3 py-1.5 md:py-2 border transition-all",
+                                        isSocialMedia
+                                            ? "bg-pink-500/10 text-pink-400 border-pink-500/30"
+                                            : "bg-zinc-800/50 hover:bg-zinc-800 text-zinc-400 border-zinc-700/50"
+                                    )}
+                                    title="Optimize for Social Media (Vertical 9:16, <60s)"
+                                >
+                                    <span>📱 Social</span>
+                                </button>
+
                                 {/* Output Type Selector */}
                                 <PopoverSelect
                                     value={outputType}

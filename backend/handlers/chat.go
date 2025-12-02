@@ -13,10 +13,11 @@ import (
 )
 
 type ChatRequest struct {
-	Prompt       string `json:"prompt"`
-	PreviousCode string `json:"previous_code,omitempty"`
-	Model        string `json:"model,omitempty"`
-	Provider     string `json:"provider,omitempty"` // google, openai, anthropic, deepseek
+	Prompt        string `json:"prompt"`
+	PreviousCode  string `json:"previous_code,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Provider      string `json:"provider,omitempty"` // google, openai, anthropic, deepseek
+	IsSocialMedia bool   `json:"is_social_media,omitempty"`
 }
 
 type ChatResponse struct {
@@ -48,6 +49,60 @@ func HandleChat(w http.ResponseWriter, r *http.Request) {
 		fullPrompt += fmt.Sprintf("\n\nPREVIOUS CODE:\n%s\n\nINSTRUCTION: Modify the previous code based on the user request. Keep the same class name 'GenScene'.", req.PreviousCode)
 	}
 	fullPrompt += fmt.Sprintf("\n\nUser Request: %s\n\nJSON Response:", req.Prompt)
+
+	if req.IsSocialMedia {
+		fullPrompt += "\n\n### SOCIAL MEDIA MODE (CRITICAL - ABSOLUTE REQUIREMENTS):\n" +
+			"1. **Vertical Video (9:16):** The user wants a VERTICAL video for YouTube Shorts/Instagram Reels/TikTok.\n" +
+			"2. **Configuration:** You MUST NOT set config values. They are pre-configured externally. Do NOT include these lines in your code.\n" +
+			"3. **DURATION - EXACTLY 59 SECONDS (NON-NEGOTIABLE):**\n" +
+			"   - The animation MUST be EXACTLY 59 seconds long. This is CRITICAL for social media platform limits.\n" +
+			"   - **You MUST calculate the total timing before writing code.**\n" +
+			"   - **Timing Calculation Formula:**\n" +
+			"     * Every `self.play()` call consumes time based on `run_time` parameter (default: 1 second)\n" +
+			"     * Every `self.wait(n)` call consumes exactly n seconds\n" +
+			"     * Total Time = Σ(all play run_times) + Σ(all wait times)\n" +
+			"     * Target: Total Time = 59 seconds\n" +
+			"   - **Required Timing Breakdown Template:**\n" +
+			"     * Introduction: 10-12 seconds (title reveal, setup)\n" +
+			"     * Development: 38-40 seconds (main content, step-by-step)\n" +
+			"     * Conclusion: 8-9 seconds (summary, final message)\n" +
+			"     * TOTAL: Must equal 59 seconds\n" +
+			"   - **Explicit Timing Example:**\n" +
+			"     ```python\n" +
+			"     # Introduction (12s total)\n" +
+			"     self.play(Write(title), run_time=2)  # 2s\n" +
+			"     self.wait(2)  # 2s\n" +
+			"     self.play(FadeOut(title), run_time=1)  # 1s\n" +
+			"     self.play(Create(shape), run_time=3)  # 3s\n" +
+			"     self.wait(4)  # 4s\n" +
+			"     # Subtotal: 2+2+1+3+4 = 12s\n" +
+			"     \n" +
+			"     # Development (38s total)\n" +
+			"     # ... (multiple animations and waits totaling 38s)\n" +
+			"     \n" +
+			"     # Conclusion (9s total)\n" +
+			"     self.play(FadeIn(conclusion), run_time=2)  # 2s\n" +
+			"     self.wait(4)  # 4s\n" +
+			"     self.play(FadeOut(everything), run_time=2)  # 2s\n" +
+			"     self.wait(1)  # 1s\n" +
+			"     # Subtotal: 2+4+2+1 = 9s\n" +
+			"     \n" +
+			"     # GRAND TOTAL: 12 + 38 + 9 = 59 seconds ✓\n" +
+			"     ```\n" +
+			"   - **Implementation Requirements:**\n" +
+			"     * Add comments showing timing calculations for each section\n" +
+			"     * Use strategic `self.wait()` calls to reach exactly 59 seconds\n" +
+			"     * Vary `run_time` parameters: fast (0.5-1s), medium (1.5-2.5s), slow (3-4s)\n" +
+			"     * Include pauses after important reveals (2-3s) for viewer comprehension\n" +
+			"     * Add a final `self.wait(1)` at the end to ensure clean finish\n" +
+			"4. **Layout:** Ensure all content fits within the narrow vertical frame (9:16). Stack elements vertically. Use `to_edge(UP)`, `to_edge(DOWN)`, `arrange(DOWN)` appropriately.\n" +
+			"5. **Engagement:** Social media requires highly engaging content:\n" +
+			"   - Use dynamic color changes and scaling\n" +
+			"   - Add visual highlights at key moments\n" +
+			"   - Vary animation speeds to maintain interest\n" +
+			"   - Include strategic pauses for impact\n\n" +
+			"**CRITICAL REMINDER:** Calculate your total timing BEFORE writing code. The video MUST be 59 seconds. If your calculation shows less than 59s, add more wait() calls. If more than 59s, reduce run_time values or wait durations."
+	}
 
 	// 4. Determine Provider and Call API
 	var responseText string

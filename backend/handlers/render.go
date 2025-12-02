@@ -16,12 +16,13 @@ import (
 )
 
 type RenderRequest struct {
-	Code       string `json:"code"`
-	Filename   string `json:"filename"`
-	Quality    string `json:"quality"` // low, medium, high
-	Model      string `json:"model,omitempty"`
-	Provider   string `json:"provider,omitempty"`
-	OutputType string `json:"output_type,omitempty"` // "video" or "image"
+	Code          string `json:"code"`
+	Filename      string `json:"filename"`
+	Quality       string `json:"quality"` // low, medium, high
+	Model         string `json:"model,omitempty"`
+	Provider      string `json:"provider,omitempty"`
+	OutputType    string `json:"output_type,omitempty"` // "video" or "image"
+	IsSocialMedia bool   `json:"is_social_media,omitempty"`
 }
 
 type RenderResponse struct {
@@ -52,15 +53,21 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Quality settings
+	// Quality settings
 	qualityFlag := "-qm" // medium
-	qualityFolder := "720p30"
 	switch req.Quality {
 	case "low":
 		qualityFlag = "-ql"
-		qualityFolder = "480p15"
 	case "high":
 		qualityFlag = "-qh"
-		qualityFolder = "1080p60"
+	}
+
+	if req.IsSocialMedia {
+		// Override quality flag for resolution, but keep quality level (medium/high)
+		// Manim allows -r H,W.
+		// We'll use -r 1080,1920 for social media.
+		// Note: -qm sets 720p. If we pass -r, it overrides resolution.
+		// We should append -r 1080,1920.
 	}
 
 	isImage := req.OutputType == "image"
@@ -81,10 +88,14 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 	sceneID := uuid.New().String()
 	codeFilename := fmt.Sprintf("temp_code/%s.py", sceneID)
 
+	// Use a temp directory for Manim build artifacts to keep generated_videos clean
+	tempBuildDir := filepath.Join("temp_code", "build_"+sceneID)
+	os.MkdirAll(tempBuildDir, 0755)
+
 	// Cleanup defer
 	defer func() {
 		os.Remove(codeFilename)
-		os.RemoveAll(filepath.Join("generated_videos", "videos", sceneID))
+		os.RemoveAll(tempBuildDir) // Remove the temp build dir
 	}()
 
 	currentCode := req.Code
@@ -94,17 +105,50 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		// Write code to file
-		err := os.WriteFile(codeFilename, []byte("from manim import *\nimport numpy as np\n\n"+currentCode), 0644)
+		codeContent := "from manim import *\nimport numpy as np\n\n"
+		if req.IsSocialMedia {
+			codeContent += "config.pixel_width = 1080\n"
+			codeContent += "config.pixel_height = 1920\n"
+			codeContent += "config.frame_width = 9.0\n"
+			codeContent += "config.frame_height = 16.0\n\n"
+		}
+		codeContent += currentCode
+
+		err := os.WriteFile(codeFilename, []byte(codeContent), 0644)
 		if err != nil {
 			json.NewEncoder(w).Encode(RenderResponse{Status: "error", Message: "Failed to write code file: " + err.Error()})
 			return
 		}
 
 		// Run Manim
-		// manim -qm -o output.mp4 --media_dir generated_videos temp_code/scene.py GenScene
+		// manim -qm -o output.mp4 --media_dir temp_build_dir temp_code/scene.py GenScene
 		manimPath := "manim"
 
-		args := []string{qualityFlag, "-o", outputFilename, "--media_dir", "generated_videos", codeFilename, "GenScene"}
+		var args []string
+		if req.IsSocialMedia {
+			// For social media, we avoid -qm/-qh as they might enforce 16:9 aspect ratio defaults.
+			// We set resolution and FPS explicitly.
+			fps := "30"
+			width := "720"
+			height := "1280"
+
+			switch req.Quality {
+			case "high":
+				fps = "60"
+				width = "1080"
+				height = "1920"
+			case "low":
+				fps = "15"
+				width = "480"
+				height = "854"
+			}
+			resolution := fmt.Sprintf("%s,%s", width, height)
+			args = []string{"--fps", fps, "--resolution", resolution, "--progress_bar", "none", "-o", outputFilename, "--media_dir", tempBuildDir}
+		} else {
+			args = []string{qualityFlag, "--progress_bar", "none", "-o", outputFilename, "--media_dir", tempBuildDir}
+		}
+
+		args = append(args, codeFilename, "GenScene")
 
 		// If image, we use -s (set above) which renders the last frame.
 		// We rely on -o to name the file correctly with .png extension.
@@ -129,22 +173,21 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 
 				// We want to move it to generated_videos/images/outputFilename
 
-				possiblePaths := []string{
-					filepath.Join("generated_videos", "images", sceneID, outputFilename),
-					filepath.Join("generated_videos", "images", outputFilename),
-					filepath.Join("generated_videos", outputFilename),
-				}
-
+				// Search in tempBuildDir
 				finalPath := filepath.Join("generated_videos", "images", outputFilename)
-
 				found := false
-				for _, p := range possiblePaths {
-					if _, err := os.Stat(p); err == nil {
-						os.Rename(p, finalPath)
-						found = true
-						break
+
+				_ = filepath.Walk(tempBuildDir, func(path string, info os.FileInfo, err error) error {
+					if err != nil {
+						return err
 					}
-				}
+					if !info.IsDir() && info.Name() == outputFilename {
+						os.Rename(path, finalPath)
+						found = true
+						return filepath.SkipDir
+					}
+					return nil
+				})
 
 				if found {
 					json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/images/" + outputFilename})
@@ -155,25 +198,54 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 				// Manim outputs to media_dir/videos/scene_name/quality/outputFilename
 				// We want to move it to generated_videos/videos/outputFilename
 
-				expectedPath := filepath.Join("generated_videos", "videos", sceneID, qualityFolder, outputFilename)
 				finalPath := filepath.Join("generated_videos", "videos", outputFilename)
+				found := false
 
-				if _, err := os.Stat(expectedPath); err == nil {
-					os.Rename(expectedPath, finalPath)
+				// Walk the temp build directory to find the output file
+				err := filepath.Walk(tempBuildDir, func(path string, info os.FileInfo, err error) error {
+					if err != nil {
+						return err
+					}
+					if !info.IsDir() && info.Name() == outputFilename {
+						// Found it! Move it.
+						os.Rename(path, finalPath)
+						found = true
+						return filepath.SkipDir // Stop searching
+					}
+					// Also check for GenScene.mp4 as fallback
+					if !info.IsDir() && info.Name() == "GenScene.mp4" {
+						os.Rename(path, finalPath)
+						found = true
+						return filepath.SkipDir
+					}
+					return nil
+				})
+
+				if found {
 					generateThumbnail(finalPath, filename)
 					json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/videos/" + outputFilename})
 					return
 				}
 
-				// Fallback check for GenScene.mp4
-				altPath := filepath.Join("generated_videos", "videos", sceneID, qualityFolder, "GenScene.mp4")
-				if _, err := os.Stat(altPath); err == nil {
-					os.Rename(altPath, finalPath)
-					generateThumbnail(finalPath, filename)
-					json.NewEncoder(w).Encode(RenderResponse{Status: "success", VideoURL: "/videos/" + outputFilename})
-					return
+				if err != nil {
+					fmt.Printf("Error walking temp dir: %v\n", err)
 				}
 			}
+			// If we get here, we couldn't find the file
+			fmt.Println("Error: Could not find generated file.")
+
+			// Debug: List files in the temp directory
+			fmt.Printf("Listing files in %s:\n", tempBuildDir)
+			filepath.Walk(tempBuildDir, func(path string, info os.FileInfo, err error) error {
+				if err != nil {
+					return err
+				}
+				fmt.Println(path)
+				return nil
+			})
+
+			json.NewEncoder(w).Encode(RenderResponse{Status: "error", Message: "Render successful but output file not found"})
+			return
 		}
 
 		// If failed, try auto-correction

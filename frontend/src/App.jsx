@@ -16,6 +16,7 @@ function App() {
   const [mediaType, setMediaType] = useState('video'); // 'video' or 'image'
   const [quality, setQuality] = useState('medium'); // low, medium, high
   const [outputType, setOutputType] = useState('video'); // 'video' or 'image'
+  const [isSocialMedia, setIsSocialMedia] = useState(false);
   const [model, setModel] = useState('gemini-2.5-flash'); // Default model
   const [mobileTab, setMobileTab] = useState('chat'); // 'chat' or 'preview'
   const [loadingStage, setLoadingStage] = useState('idle'); // 'idle', 'generating', 'rendering', 'complete', 'error'
@@ -54,12 +55,16 @@ function App() {
         const perm = await directoryHandle.queryPermission({ mode: 'readwrite' });
         if (perm === 'granted') {
           setFolderPermission('granted');
+          // Ensure subfolders exist
+          await ensureSubfolders(directoryHandle);
           return; // Already connected
         }
         if (perm === 'prompt') {
           const newPerm = await directoryHandle.requestPermission({ mode: 'readwrite' });
           setFolderPermission(newPerm);
           if (newPerm === 'granted') {
+            // Ensure subfolders exist
+            await ensureSubfolders(directoryHandle);
             return; // Reconnected
           }
         }
@@ -70,8 +75,22 @@ function App() {
       setDirectoryHandle(handle);
       setFolderPermission('granted');
       await set('directoryHandle', handle);
+
+      // Create subfolders
+      await ensureSubfolders(handle);
     } catch (err) {
       console.error("Error connecting folder:", err);
+    }
+  };
+
+  const ensureSubfolders = async (handle) => {
+    try {
+      await handle.getDirectoryHandle('videos', { create: true });
+      await handle.getDirectoryHandle('images', { create: true });
+      await handle.getDirectoryHandle('thumbnails', { create: true });
+      console.log("Created/verified subfolders: videos, images, thumbnails");
+    } catch (err) {
+      console.error("Error creating subfolders:", err);
     }
   };
 
@@ -116,7 +135,8 @@ function App() {
           code,
           filename,
           videoUrl,
-          model
+          model,
+          isSocialMedia
         };
 
         if (existingIndex >= 0) {
@@ -135,11 +155,12 @@ function App() {
     setApiKeys(prev => ({ ...prev, google: newKey }));
   };
 
-  const handleSendMessage = async (prompt) => {
+  const handleSendMessage = async (prompt, isSocialMedia = false) => {
     // Add user message
     setMessages(prev => [...prev, { role: 'user', content: prompt }]);
     setIsLoading(true);
     setLoadingStage('generating');
+    setIsSocialMedia(isSocialMedia); // Update state
 
     try {
       const response = await fetch(`${import.meta.env.VITE_API_URL}/api/chat`, {
@@ -151,7 +172,8 @@ function App() {
         body: JSON.stringify({
           prompt,
           previous_code: code, // Send current code as context for modification
-          model: model
+          model: model,
+          is_social_media: isSocialMedia
         }),
       });
 
@@ -170,7 +192,7 @@ function App() {
 
         // Auto-render
         setLoadingStage('rendering');
-        await handleRender(data.code, data.filename || 'animation'); // Pass code directly to avoid stale state
+        await handleRender(data.code, data.filename || 'animation', isSocialMedia); // Pass code directly to avoid stale state
 
       } else if (data.error) {
         setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${data.error}` }]);
@@ -194,7 +216,7 @@ function App() {
     }
   };
 
-  const handleRender = async (codeToRender = code, filenameToRender = filename) => {
+  const handleRender = async (codeToRender = code, filenameToRender = filename, socialMediaOverride = isSocialMedia) => {
     if (!codeToRender) return;
     setIsRendering(true);
     setLoadingStage('rendering');
@@ -207,7 +229,14 @@ function App() {
           'Content-Type': 'application/json',
           'X-Gemini-Api-Key': apiKeys.google
         },
-        body: JSON.stringify({ code: codeToRender, filename: filenameToRender, quality, model, output_type: outputType }),
+        body: JSON.stringify({
+          code: codeToRender,
+          filename: filenameToRender,
+          quality,
+          model,
+          output_type: outputType,
+          is_social_media: socialMediaOverride
+        }),
       });
 
       const data = await response.json();
@@ -225,6 +254,7 @@ function App() {
             if (newMessages[i].role === 'assistant' && newMessages[i].code === codeToRender) {
               newMessages[i].videoUrl = url;
               newMessages[i].outputType = outputType; // Store output type
+              newMessages[i].isSocialMedia = socialMediaOverride;
               break;
             }
           }
@@ -234,29 +264,38 @@ function App() {
         // Save to local folder if connected
         if (directoryHandle && folderPermission === 'granted') {
           try {
-            // Fetch media blob
-            const mediaRes = await fetch(url);
-            const mediaBlob = await mediaRes.blob();
-
             if (outputType === 'image') {
-              const fileHandle = await directoryHandle.getFileHandle(`${filenameToRender}.png`, { create: true });
+              // Ensure 'images' subdirectory exists
+              const imagesDir = await directoryHandle.getDirectoryHandle('images', { create: true });
+
+              // Fetch image blob
+              const mediaRes = await fetch(url);
+              const mediaBlob = await mediaRes.blob();
+
+              const fileHandle = await imagesDir.getFileHandle(`${filenameToRender}.png`, { create: true });
               const writable = await fileHandle.createWritable();
               await writable.write(mediaBlob);
               await writable.close();
             } else {
-              // Fetch thumbnail blob for video
+              // Ensure 'videos' and 'thumbnails' subdirectories exist
+              const videosDir = await directoryHandle.getDirectoryHandle('videos', { create: true });
+              const thumbnailsDir = await directoryHandle.getDirectoryHandle('thumbnails', { create: true });
+
+              // Fetch media and thumbnail blobs
               const thumbnailUrl = url.replace('/videos/', '/thumbnails/').replace('.mp4', '.png');
+              const mediaRes = await fetch(url);
               const thumbRes = await fetch(thumbnailUrl);
+              const mediaBlob = await mediaRes.blob();
               const thumbBlob = await thumbRes.blob();
 
               // Save video
-              const videoFileHandle = await directoryHandle.getFileHandle(`${filenameToRender}.mp4`, { create: true });
+              const videoFileHandle = await videosDir.getFileHandle(`${filenameToRender}.mp4`, { create: true });
               const videoWritable = await videoFileHandle.createWritable();
               await videoWritable.write(mediaBlob);
               await videoWritable.close();
 
               // Save thumbnail
-              const thumbFileHandle = await directoryHandle.getFileHandle(`${filenameToRender}.png`, { create: true });
+              const thumbFileHandle = await thumbnailsDir.getFileHandle(`${filenameToRender}.png`, { create: true });
               const thumbWritable = await thumbFileHandle.createWritable();
               await thumbWritable.write(thumbBlob);
               await thumbWritable.close();
@@ -287,12 +326,27 @@ function App() {
 
   const [selectedVideo, setSelectedVideo] = useState(null);
   const [selectedMediaType, setSelectedMediaType] = useState('video');
+  const [selectedIsPortrait, setSelectedIsPortrait] = useState(false);
 
-  const handleSelectVideo = (url, type = 'video') => {
+  const handleSelectVideo = (url, type = 'video', isPortrait = false) => {
     // Instead of switching tabs, open modal
     setSelectedVideo(url);
     setSelectedMediaType(type);
+    setSelectedIsPortrait(isPortrait);
   };
+
+  // Pause preview video when modal opens
+  useEffect(() => {
+    if (selectedVideo) {
+      // Pause all videos except the one in the modal
+      const videos = document.querySelectorAll('video');
+      videos.forEach(video => {
+        if (!video.closest('.z-50')) { // Not in modal (modal has z-50)
+          video.pause();
+        }
+      });
+    }
+  }, [selectedVideo]);
 
   const handleViewResult = (viewCode, viewVideoUrl, type = 'video') => {
     setCode(viewCode);
@@ -320,6 +374,7 @@ function App() {
     setFilename(session.filename || '');
     setVideoUrl(session.videoUrl || '');
     setMediaType(session.outputType || 'video');
+    setIsSocialMedia(session.isSocialMedia || false);
     setModel(session.model || 'gemini-2.5-flash');
   };
 
@@ -403,9 +458,10 @@ function App() {
                 mediaType={mediaType}
                 outputType={outputType}
                 isRendering={isRendering}
-                onRender={handleRender}
+                onRender={() => handleRender(code, filename, isSocialMedia)}
                 activeTab="preview"
-                onEnlarge={handleSelectVideo}
+                isSocialMedia={isSocialMedia}
+                onEnlarge={(url, type) => handleSelectVideo(url, type, isSocialMedia)}
                 onBack={() => setMobileTab('chat')}
               />
             </div>
@@ -424,7 +480,15 @@ function App() {
       {/* Video Modal */}
       {selectedVideo && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-8" onClick={() => setSelectedVideo(null)}>
-          <div className="relative w-full max-w-5xl aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 flex items-center justify-center" onClick={e => e.stopPropagation()}>
+          <div
+            className={`relative w-full bg-black rounded-2xl overflow-hidden shadow-2xl border border-zinc-800 flex items-center justify-center ${selectedMediaType === 'image' || selectedVideo.endsWith('.png')
+              ? 'max-w-3xl aspect-square'
+              : selectedIsPortrait
+                ? 'max-w-xl max-h-[90vh] aspect-[9/16]'
+                : 'max-w-5xl aspect-video'
+              }`}
+            onClick={e => e.stopPropagation()}
+          >
             {selectedMediaType === 'image' || selectedVideo.endsWith('.png') ? (
               <img
                 src={selectedVideo.startsWith('blob:') || selectedVideo.startsWith('http') ? selectedVideo : `${import.meta.env.VITE_API_URL}${selectedVideo}`}

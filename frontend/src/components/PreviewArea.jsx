@@ -1,8 +1,56 @@
-import React, { useState } from 'react';
-import { Play, Code, Download, Loader2, Maximize2, RefreshCw, Terminal, ArrowLeft } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Play, Code, Download, Loader2, Maximize2, RefreshCw, Terminal, ArrowLeft, ZoomIn, ZoomOut, Move } from 'lucide-react';
 import clsx from 'clsx';
 
-export default function PreviewArea({ code, videoUrl, mediaType, outputType, isRendering, onRender, activeTab, onTabChange, onEnlarge, onBack }) {
+export default function PreviewArea({ videoUrl, mediaType, outputType, isRendering, onEnlarge, onBack, isSocialMedia }) {
+    const [scale, setScale] = useState(1);
+    const [position, setPosition] = useState({ x: 0, y: 0 });
+    const [isDragging, setIsDragging] = useState(false);
+    const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+    const containerRef = useRef(null);
+
+    // Reset zoom/pan when video changes
+    useEffect(() => {
+        setScale(1);
+        setPosition({ x: 0, y: 0 });
+    }, [videoUrl]);
+
+    const handleWheel = (e) => {
+        if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const delta = e.deltaY * -0.01;
+            const newScale = Math.min(Math.max(0.5, scale + delta), 4);
+            setScale(newScale);
+        }
+    };
+
+    const handleMouseDown = (e) => {
+        // Only allow dragging if zoomed in or if explicitly in pan mode (optional, here we just allow drag always if scaled > 1 or just always for convenience)
+        if (scale > 1) {
+            setIsDragging(true);
+            setDragStart({ x: e.clientX - position.x, y: e.clientY - position.y });
+        }
+    };
+
+    const handleMouseMove = (e) => {
+        if (isDragging) {
+            setPosition({
+                x: e.clientX - dragStart.x,
+                y: e.clientY - dragStart.y
+            });
+        }
+    };
+
+    const handleMouseUp = () => {
+        setIsDragging(false);
+    };
+
+    const handleZoomIn = () => setScale(prev => Math.min(prev + 0.5, 4));
+    const handleZoomOut = () => setScale(prev => Math.max(prev - 0.5, 0.5));
+    const handleResetZoom = () => {
+        setScale(1);
+        setPosition({ x: 0, y: 0 });
+    };
 
     return (
         <div className="flex flex-col h-full bg-zinc-950 border-l border-zinc-800">
@@ -20,36 +68,72 @@ export default function PreviewArea({ code, videoUrl, mediaType, outputType, isR
                     </div>
                 </div>
 
+                {/* Zoom Controls */}
+                {videoUrl && (
+                    <div className="flex items-center gap-1 bg-zinc-900 rounded-lg p-1 border border-zinc-800">
+                        <button onClick={handleZoomOut} className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded" title="Zoom Out">
+                            <ZoomOut size={14} />
+                        </button>
+                        <span className="text-xs text-zinc-500 w-8 text-center">{Math.round(scale * 100)}%</span>
+                        <button onClick={handleZoomIn} className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded" title="Zoom In">
+                            <ZoomIn size={14} />
+                        </button>
+                        <button onClick={handleResetZoom} className="p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded ml-1" title="Reset">
+                            <RefreshCw size={14} />
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Content */}
             <div className="flex-1 overflow-hidden relative bg-zinc-900/50">
-                <div className="h-full flex flex-col items-center justify-center p-8">
+                <div
+                    className="h-full w-full flex items-center justify-center p-4 md:p-8 overflow-hidden"
+                    onWheel={handleWheel}
+                >
                     {videoUrl ? (
-                        <div className="relative w-full max-w-4xl aspect-video bg-black rounded-xl overflow-hidden shadow-2xl border border-zinc-800 flex items-center justify-center group">
+                        <div
+                            ref={containerRef}
+                            className={clsx(
+                                "relative bg-black rounded-xl shadow-2xl border border-zinc-800 flex items-center justify-center group transition-transform duration-100 ease-out",
+                                isSocialMedia
+                                    ? "h-full max-h-[85vh] w-auto aspect-[9/16]"
+                                    : "w-full max-w-4xl aspect-video",
+                                isDragging ? "cursor-grabbing" : scale > 1 ? "cursor-grab" : "cursor-default"
+                            )}
+                            style={{
+                                aspectRatio: isSocialMedia ? '9/16' : '16/9',
+                                transform: `scale(${scale}) translate(${position.x / scale}px, ${position.y / scale}px)`
+                            }}
+                            onMouseDown={handleMouseDown}
+                            onMouseMove={handleMouseMove}
+                            onMouseUp={handleMouseUp}
+                            onMouseLeave={handleMouseUp}
+                        >
                             {mediaType === 'image' || videoUrl.endsWith('.png') ? (
                                 <img
                                     src={videoUrl}
                                     alt="Generated Animation"
-                                    className="w-full h-full object-contain cursor-zoom-in"
-                                    onClick={() => onEnlarge && onEnlarge(videoUrl, 'image')}
+                                    className="w-full h-full object-contain pointer-events-none select-none"
                                 />
                             ) : (
                                 <video
                                     src={videoUrl}
-                                    controls
-                                    className="w-full h-full"
+                                    controls={!isDragging} // Disable controls while dragging to prevent conflict
+                                    className="w-full h-full pointer-events-auto"
                                 />
                             )}
 
-                            {/* Maximize Button */}
-                            <button
-                                onClick={() => onEnlarge && onEnlarge(videoUrl, mediaType === 'image' || videoUrl.endsWith('.png') ? 'image' : 'video')}
-                                className="absolute top-4 right-4 p-2 bg-black/50 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/70"
-                                title="Maximize"
-                            >
-                                <Maximize2 size={20} />
-                            </button>
+                            {/* Maximize Button - Only show if not zoomed/dragged to avoid clutter */}
+                            {scale === 1 && (
+                                <button
+                                    onClick={() => onEnlarge && onEnlarge(videoUrl, mediaType === 'image' || videoUrl.endsWith('.png') ? 'image' : 'video')}
+                                    className="absolute top-4 right-4 p-2 bg-black/50 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/70 z-10"
+                                    title="Maximize"
+                                >
+                                    <Maximize2 size={20} />
+                                </button>
+                            )}
                         </div>
                     ) : isRendering ? (
                         <div className="flex flex-col items-center justify-center gap-4 p-12">

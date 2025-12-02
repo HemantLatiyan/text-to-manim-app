@@ -102,4 +102,6 @@ const ManimReference = `
 - **Z-Index**: Use mob.set_z_index(n) to control layering.
 - **Run Time**: Adjust animation speed with run_time (e.g., Create(mob, run_time=2)).
 - **Rate Functions**: Use rate_func=linear, smooth, there_and_back for different feels.
+- **Indexing**: Avoid accessing VGroup elements by index (e.g., 'mob[2]') without verifying length. Use '*' unpacking with care in 'TransformMatchingTex'.
+- **AnimationGroup**: 'AnimationGroup' does NOT have an '.add()' method. Collect animations in a list first, then unpack: 'AnimationGroup(*anims)'.
 `
