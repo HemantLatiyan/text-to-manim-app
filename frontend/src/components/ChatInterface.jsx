@@ -306,7 +306,7 @@ export default function ChatInterface({
                                                 return null; // Hide code blocks for assistant
                                             }
                                             return !inline ? (
-                                                <span className="block bg-zinc-950 text-zinc-300 rounded-xl p-4 my-3 border border-zinc-800/50 overflow-x-auto font-mono text-xs shadow-inner">
+                                                <span className="block bg-blue-100 text-blue-700 rounded-xl p-4 my-3 border border-zinc-800/50 overflow-x-auto font-mono text-xs shadow-inner">
                                                     {children}
                                                 </span>
                                             ) : (
