@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -154,7 +155,12 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 		// We rely on -o to name the file correctly with .png extension.
 
 		fmt.Printf("Running Manim with args: %v\n", args)
-		cmd := exec.Command(manimPath, args...)
+
+		// 5-minute timeout per render attempt to prevent infinite renders
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, manimPath, args...)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
@@ -163,6 +169,14 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		err = cmd.Run()
 		duration := time.Since(start)
+
+		// Check if timeout was triggered
+		if ctx.Err() == context.DeadlineExceeded {
+			fmt.Printf("Render TIMED OUT after %v (5 min limit exceeded)\n", duration)
+			lastErrOutput = "Render timed out after 5 minutes. The scene is too complex - try simplifying 3D surfaces, reducing particle counts, or avoiding .become() in updaters."
+			continue
+		}
+
 		fmt.Printf("Render finished in %v. Error: %v\n", duration, err)
 
 		if err == nil {
@@ -250,6 +264,12 @@ func HandleRender(w http.ResponseWriter, r *http.Request) {
 
 		// If failed, try auto-correction
 		lastErrOutput = stderr.String()
+
+		// Print full error to terminal for debugging
+		fmt.Println("========== MANIM ERROR OUTPUT ==========")
+		fmt.Println(lastErrOutput)
+		fmt.Println("========================================")
+
 		if attempt < maxRetries-1 {
 			if apiKey == "" {
 				fmt.Println("Cannot auto-correct: No API Key provided")

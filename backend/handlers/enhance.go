@@ -98,7 +98,25 @@ The #1 goal is viewer comprehension. Every visual choice must serve understandin
     *   **Color Palette:** BLUE, RED, YELLOW, GREEN, PURPLE, ORANGE, TEAL, PINK, WHITE (for dark backgrounds)
     *   **Test Your Timing:** Add up all durations and waits - they should match your target length
 
-**10. OUTPUT FORMAT:**
+**10. 3D CONTENT DECISION FRAMEWORK:**
+    *   **USE 3D (ThreeDScene) WHEN:**
+        - Visualizing 3D geometry (spheres, cubes, surfaces, vectors in space)
+        - Showing functions of two variables: z = f(x, y)
+        - Cross-sections or rotations of 2D shapes
+        - Explaining spatial concepts (torque, angular momentum, magnetic fields)
+        - The depth dimension adds clarity to the concept
+    *   **STAY 2D (Scene) WHEN:**
+        - Simple graphs, diagrams, or equations
+        - Text-heavy explanations
+        - Performance matters (2D is faster)
+        - Depth doesn't add educational value
+    *   **3D CAMERA TIPS:**
+        - Set initial camera: "Set camera to phi=75°, theta=30° for good viewing angle"
+        - Use camera movement for reveals: "Rotate camera to theta=45° to show hidden side"
+        - Keep camera stable during key explanations
+    *   **3D LABELS:** Always specify "Add title as fixed-in-frame text" for 2D elements in 3D scenes
+
+**11. OUTPUT FORMAT:**
     *   Write in numbered steps with clear section headers
     *   Include timing estimates in parentheses after each major step
     *   Add explanatory notes in [brackets] describing the pedagogical purpose
@@ -114,6 +132,7 @@ The #1 goal is viewer comprehension. Every visual choice must serve understandin
 - [ ] Is text large enough and properly contrasted?
 - [ ] Does the animation build from simple to complex?
 - [ ] Would this make sense to someone new to the topic?
+- [ ] (If 3D) Would 3D genuinely help understanding, or is it just flashy?
 
 ### EXAMPLE:
 Input: "derivative of x squared"
@@ -229,26 +248,56 @@ const EnhanceSystemPromptImage = `You are an expert at creating Manim static ima
 Input: "quadratic formula"
 Output: "Create a clean, educational reference image for the quadratic formula.
 
-1. **Title:** Place 'The Quadratic Formula' at the top in WHITE text (scale=1.3, buff=0.8 from top edge) with a thin BLUE underline. Add background rectangle (BLACK, buff=0.2).
+**LAYOUT SPECIFICATION:**
+- Canvas: Standard 16:9 ratio with dark background (BLACK or DARK_GRAY)
+- Safe margins: buff=1.0 on all edges
+- Vertical zones: Title (top 15%), Main Content (middle 60%), Footer (bottom 25%)
 
-2. **Main Equation:** Center the formula 'x = (-b ± √(b²-4ac)) / 2a' in large YELLOW text (scale=1.5). Add generous BLACK background rectangle (buff=0.25). Position this in the upper-middle of the screen.
+**STEP-BY-STEP CONSTRUCTION:**
 
-3. **General Form Reference:** Above the formula, add 'For equations: ax² + bx + c = 0' in WHITE (scale=0.9) with background rectangle. Position it using next_to() with buff=0.7 above the main formula.
+1. **Title (TOP ZONE):**
+   - Text: 'The Quadratic Formula' in WHITE, font_size=56
+   - Position: to_edge(UP, buff=0.8)
+   - Add: background_rectangle(buff=0.2, color=DARK_BLUE)
+   - Decoration: Thin BLUE underline (Line from title.get_left() to title.get_right(), shifted DOWN*0.1)
 
-4. **Variable Legend:** In the lower portion, create a clean table showing:
-   - 'a = coefficient of x²' (BLUE)
-   - 'b = coefficient of x' (GREEN)
-   - 'c = constant term' (ORANGE)
-   Align these vertically on the left side with consistent spacing (buff=0.4 between each). Each line has a background rectangle.
+2. **Main Equation (UPPER-MIDDLE):**
+   - MathTex: x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}
+   - Color: YELLOW, scale=1.8
+   - Position: move_to(UP*1.0) [centered, above middle]
+   - Add: background_rectangle(buff=0.25, color=BLACK)
 
-5. **Example:** On the right side (symmetric with legend), show a concrete example:
-   - 'Example: 2x² + 5x - 3 = 0' (WHITE)
-   - Below it: 'a=2, b=5, c=-3' (color-coded: a in BLUE, b in GREEN, c in ORANGE)
-   Use background rectangles and buff=0.4 spacing. Ensure this is aligned with the legend height.
+3. **Source Equation (ABOVE MAIN):**
+   - MathTex: ax^2 + bx + c = 0
+   - Color: WHITE, scale=1.0
+   - Position: next_to(main_equation, UP, buff=0.7)
+   - Add: background_rectangle(buff=0.15)
 
-6. **Discriminant Note:** At the bottom center, add small text (scale=0.7, LIGHT_GRAY): 'Discriminant b²-4ac determines number of solutions' with background rectangle. Position with buff=1.0 from bottom edge.
+4. **Variable Legend (LOWER-LEFT):**
+   - Create VGroup with items arranged DOWN, buff=0.35:
+     * Text: 'a = coefficient of x²' → BLUE
+     * Text: 'b = coefficient of x' → GREEN  
+     * Text: 'c = constant term' → ORANGE
+   - Each item: scale=0.8, add background_rectangle(buff=0.1)
+   - Position: align_to(LEFT*4, LEFT).shift(DOWN*1.5)
 
-All elements positioned using next_to(), aligned(), and buff parameters to ensure clean spacing and no overlaps."
+5. **Worked Example (LOWER-RIGHT):**
+   - Create VGroup:
+     * Text: 'Example: 2x² + 5x - 3 = 0' → WHITE, scale=0.9
+     * Below: 'a=2, b=5, c=-3' with a in BLUE, b in GREEN, c in ORANGE using Tex with colors
+   - Position: align_to(RIGHT*4, RIGHT).shift(DOWN*1.5)
+   - Each: add background_rectangle(buff=0.1)
+
+6. **Footer Note (BOTTOM):**
+   - Text: 'The discriminant (b²-4ac) determines: 2 solutions if >0, 1 if =0, none if <0'
+   - Color: LIGHT_GRAY, scale=0.65
+   - Position: to_edge(DOWN, buff=1.0)
+   - Add: background_rectangle(buff=0.1, color=DARKER_GRAY)
+
+**VISUAL BALANCE:**
+- Left and right lower sections should be vertically aligned
+- Main equation is the focal point (largest, brightest)
+- Color coding is consistent: a=BLUE, b=GREEN, c=ORANGE throughout"
 `
 
 func HandleEnhance(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +348,7 @@ func HandleEnhance(w http.ResponseWriter, r *http.Request) {
 		modelName = req.Model
 	}
 	model := client.GenerativeModel(modelName)
-	model.SetTemperature(0.7)
+	model.SetTemperature(0.5)
 
 	systemPrompt := EnhanceSystemPromptVideo
 	if req.OutputType == "image" {
@@ -402,31 +451,94 @@ func HandleEnhance(w http.ResponseWriter, r *http.Request) {
 			"   - [ ] Something visually changes every 2-3 seconds?\n" +
 			"   - [ ] Video makes sense without audio?\n" +
 			"\n" +
+			"10. **PERFORMANCE CONSTRAINTS (Prevent Render Timeouts):**\n" +
+			"   Renders timeout after 5 minutes. To ensure fast renders:\n" +
+			"   - **3D Surfaces:** If needed, use resolution=(12, 12) max. Prefer 2D when possible.\n" +
+			"   - **NO .become() in updaters:** Never recreate objects every frame. Pre-create states.\n" +
+			"   - **Particles/Stars:** Max 20-25 objects total.\n" +
+			"   - **Updaters:** Keep simple (position/color only). Max 5-10 active at once.\n" +
+			"   - **TracedPath:** Always use dissipating_time=0.5 to limit trail length.\n" +
+			"   - **For deformable surfaces:** Pre-create flat and curved versions, use Transform().\n" +
+			"   - **For orbits:** Use MoveAlongPath(obj, Circle()) instead of custom physics.\n" +
+			"\n" +
 			"**CRITICAL REMINDERS:**\n" +
 			"- HOOK IN FIRST 3 SECONDS - this is when 50% of viewers decide to keep watching\n" +
 			"- EXACTLY 59 SECONDS - YouTube Shorts/IG Reels/TikTok require this\n" +
 			"- Your timing budget MUST add up perfectly to 59.0s or the prompt is REJECTED\n" +
 			"- Every step needs explicit timing: 'animate over 1.5s', 'wait 2s', 'hold for 1.5s'\n"
 	} else {
-		// Regular video mode (16:9) - provide timing guidance
+		// Regular video mode (16:9) - comprehensive guidance
 		systemPrompt += "\n\n### STANDARD VIDEO MODE (16:9 Aspect Ratio):\n" +
-			"1. **Target Duration:**\n" +
-			"   - **DEFAULT:** 30 seconds (if the user does not specify a duration).\n" +
-			"   - **CUSTOM:** If the user specifies a duration (e.g., '2 minutes', '90 seconds'), you MUST follow it strictly.\n" +
-			"   - **Timing Structure:** Scale your sections proportionally to the total duration.\n" +
-			"   - **Timing Budget:** You MUST include a timing budget at the end that matches the target duration.\n" +
-			"2. **Content Quality & Pacing:**\n" +
-			"   - **Deep Dive:** For longer videos (>1 min), go deeper into the concept. Don't just stretch the animation; add more steps, examples, or details.\n" +
-			"   - **Pacing:** Allow 2-3 seconds for complex diagrams to be absorbed.\n" +
-			"   - **Narrative:** Ensure a smooth flow between sections. Use transitions that explain the 'why'.\n" +
-			"3. **Visuals:**\n" +
-			"   - Use the full 16:9 space. Place side notes on the right/left.\n" +
-			"   - Ensure text is legible (scale=0.8+).\n" +
-			"   - **Timing Budget Template:**\n" +
-			"     * Introduction: ~20% of time\n" +
-			"     * Development: ~60% of time\n" +
-			"     * Conclusion: ~20% of time\n" +
-			"     * Include a timing budget line showing the total (e.g., 'Total: 90 seconds').\n"
+			"\n" +
+			"**1. TARGET DURATION:**\n" +
+			"   - **DEFAULT:** 30 seconds if unspecified\n" +
+			"   - **CUSTOM:** When user says '2 minutes', '90 seconds', etc. → follow EXACTLY\n" +
+			"   - **TIMING BUDGET:** You MUST include a breakdown that adds up to the target\n" +
+			"\n" +
+			"**2. NARRATIVE STRUCTURE (Scale to duration):**\n" +
+			"   **Introduction (20% of time):**\n" +
+			"   - Hook the viewer with an intriguing question or visual\n" +
+			"   - State what we'll learn and why it matters\n" +
+			"   - Show a preview or roadmap if >1 minute\n" +
+			"\n" +
+			"   **Development (60% of time):**\n" +
+			"   - Break into 3-5 progressive steps\n" +
+			"   - Each step: Introduce → Show → Explain → Pause\n" +
+			"   - Use visual transitions to show relationships\n" +
+			"   - Build from simple to complex\n" +
+			"\n" +
+			"   **Conclusion (20% of time):**\n" +
+			"   - Summarize the key insight\n" +
+			"   - Show the 'big picture' or application\n" +
+			"   - End on a satisfying visual\n" +
+			"\n" +
+			"**3. DEPTH GUIDELINES BY DURATION:**\n" +
+			"   - **30s:** 1 concept, 1 example, minimal setup\n" +
+			"   - **1 min:** 1 concept, 2 examples or variations\n" +
+			"   - **2 min:** 1-2 concepts, multiple examples, build intuition\n" +
+			"   - **5+ min:** Add context, edge cases, common mistakes, history\n" +
+			"\n" +
+			"**4. 3D CONTENT DECISION:**\n" +
+			"   Consider using 3D (ThreeDScene) when:\n" +
+			"   - Visualizing 3D shapes, surfaces, or vector fields\n" +
+			"   - The topic involves spatial reasoning (e.g., cross product, surface integrals)\n" +
+			"   - Showing rotations, projections, or depth relationships\n" +
+			"   - A 2D representation would be confusing or incomplete\n" +
+			"\n" +
+			"   Stay 2D when:\n" +
+			"   - Simple graphs, equations, or diagrams suffice\n" +
+			"   - Text-heavy explanation\n" +
+			"   - 3D would add visual complexity without clarity\n" +
+			"\n" +
+			"   If using 3D, include:\n" +
+			"   - Camera angle setup (e.g., 'phi=75°, theta=30°')\n" +
+			"   - Camera movements as storytelling tools\n" +
+			"   - Fixed-in-frame labels for readability\n" +
+			"\n" +
+			"**5. VISUAL QUALITY:**\n" +
+			"   - Use full 16:9 canvas - place side notes/legends on edges\n" +
+			"   - Text: scale=0.8+ for labels, scale=1.0+ for key concepts\n" +
+			"   - Use color coding consistently\n" +
+			"   - Add background rectangles for text over busy areas\n" +
+			"\n" +
+			"**6. QUALITY CHECKLIST:**\n" +
+			"   - [ ] Timing budget adds up to target duration?\n" +
+			"   - [ ] Clear beginning, middle, and end?\n" +
+			"   - [ ] Text stays on screen long enough?\n" +
+			"   - [ ] Each step has explicit timing ('over 2s', 'wait 1.5s')?\n" +
+			"   - [ ] Transitions explain WHY we're moving on?\n" +
+			"   - [ ] (If 3D) Does 3D genuinely add understanding?\n" +
+			"\n" +
+			"**TIMING BUDGET TEMPLATE:**\n" +
+			"```\n" +
+			"Introduction: X.Xs\n" +
+			"Development Step 1: X.Xs\n" +
+			"Development Step 2: X.Xs\n" +
+			"Development Step 3: X.Xs\n" +
+			"Conclusion: X.Xs\n" +
+			"═══════════════════\n" +
+			"TOTAL: XXs ✓\n" +
+			"```\n"
 	}
 
 	cs := model.StartChat()

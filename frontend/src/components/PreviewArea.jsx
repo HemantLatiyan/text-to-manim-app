@@ -124,15 +124,48 @@ export default function PreviewArea({ videoUrl, mediaType, outputType, isRenderi
                                 />
                             )}
 
-                            {/* Maximize Button - Only show if not zoomed/dragged to avoid clutter */}
+                            {/* Action Buttons - Only show if not zoomed/dragged */}
                             {scale === 1 && (
-                                <button
-                                    onClick={() => onEnlarge && onEnlarge(videoUrl, mediaType === 'image' || videoUrl.endsWith('.png') ? 'image' : 'video')}
-                                    className="absolute top-4 right-4 p-2 bg-black/50 text-white rounded-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/70 z-10"
-                                    title="Maximize"
-                                >
-                                    <Maximize2 size={20} />
-                                </button>
+                                <div className="absolute top-4 right-4 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                                    {/* Download Button */}
+                                    <button
+                                        onClick={async (e) => {
+                                            e.stopPropagation();
+                                            e.preventDefault();
+                                            try {
+                                                const response = await fetch(videoUrl);
+                                                const blob = await response.blob();
+                                                const blobUrl = window.URL.createObjectURL(blob);
+                                                const link = document.createElement('a');
+                                                link.href = blobUrl;
+                                                link.download = mediaType === 'image' || videoUrl.endsWith('.png') ? 'animation.png' : 'animation.mp4';
+                                                document.body.appendChild(link);
+                                                link.click();
+                                                document.body.removeChild(link);
+                                                window.URL.revokeObjectURL(blobUrl);
+                                            } catch (err) {
+                                                console.error('Download failed:', err);
+                                                // Fallback: open in new tab
+                                                window.open(videoUrl, '_blank');
+                                            }
+                                        }}
+                                        className="p-2 bg-black/50 text-white rounded-lg hover:bg-black/70"
+                                        title="Download"
+                                    >
+                                        <Download size={20} />
+                                    </button>
+                                    {/* Maximize Button */}
+                                    <button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onEnlarge && onEnlarge(videoUrl, mediaType === 'image' || videoUrl.endsWith('.png') ? 'image' : 'video');
+                                        }}
+                                        className="p-2 bg-black/50 text-white rounded-lg hover:bg-black/70"
+                                        title="Maximize"
+                                    >
+                                        <Maximize2 size={20} />
+                                    </button>
+                                </div>
                             )}
                         </div>
                     ) : isRendering ? (

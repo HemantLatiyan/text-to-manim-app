@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, Library, Settings, Video, Box, KeyRound, LogOut, FolderInput, FolderCheck, FolderSync, X } from 'lucide-react';
+import { MessageSquare, Library, Settings, Video, Box, KeyRound, LogOut, FolderInput, FolderCheck, FolderSync, FolderX, X } from 'lucide-react';
 import clsx from 'clsx';
 
 import ttmLogo from '../assets/ttm_logo.svg';
 
-export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys, onConnectFolder, folderPermission, isOpen, onClose }) {
+export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys, onConnectFolder, folderPermission, isOpen, onClose, isSafari = false }) {
     const [showMenu, setShowMenu] = useState(false);
     const menuRef = useRef(null);
 
@@ -95,9 +95,14 @@ export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys, onConn
                                         setShowMenu(false);
                                         if (window.innerWidth < 768) onClose();
                                     }}
-                                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 rounded-lg transition-colors"
+                                    className={`w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-colors ${isSafari
+                                            ? 'text-zinc-500 hover:text-zinc-400 hover:bg-zinc-800/50'
+                                            : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800'
+                                        }`}
                                 >
-                                    {folderPermission === 'granted' ? (
+                                    {isSafari ? (
+                                        <FolderX size={16} className="text-zinc-500" />
+                                    ) : folderPermission === 'granted' ? (
                                         <FolderCheck size={16} className="text-green-500" />
                                     ) : folderPermission === 'prompt' ? (
                                         <FolderSync size={16} className="text-amber-500" />
@@ -105,11 +110,13 @@ export default function Sidebar({ activeTab, setActiveTab, onOpenApiKeys, onConn
                                         <FolderInput size={16} />
                                     )}
 
-                                    {folderPermission === 'granted'
-                                        ? 'Folder Connected'
-                                        : folderPermission === 'prompt'
-                                            ? 'Reconnect Folder'
-                                            : 'Connect Folder'}
+                                    {isSafari
+                                        ? 'Not Supported (Safari)'
+                                        : folderPermission === 'granted'
+                                            ? 'Folder Connected'
+                                            : folderPermission === 'prompt'
+                                                ? 'Reconnect Folder'
+                                                : 'Connect Folder'}
                                 </button>
                             </div>
                         </div>

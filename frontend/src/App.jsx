@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { get, set } from 'idb-keyval';
 import Sidebar from './components/Sidebar';
 import ChatInterface from './components/ChatInterface';
@@ -6,6 +6,12 @@ import PreviewArea from './components/PreviewArea';
 import Library from './components/Library';
 
 import ApiKeysModal from './components/ApiKeysModal';
+
+// Detect Safari browser (doesn't support File System Access API)
+const isSafari = () => {
+  const ua = navigator.userAgent.toLowerCase();
+  return ua.includes('safari') && !ua.includes('chrome') && !ua.includes('chromium');
+};
 
 function App() {
   const [activeTab, setActiveTab] = useState('chat');
@@ -49,6 +55,12 @@ function App() {
   }, []);
 
   const handleConnectFolder = async () => {
+    // Check if Safari - show warning
+    if (isSafari()) {
+      alert('Safari does not support the Connect Folder feature.\n\nPlease use Chrome, Edge, or another Chromium-based browser for automatic folder saving.\n\nOn Safari, you can still download files individually using the download button.');
+      return;
+    }
+
     try {
       // If we already have a handle (from IDB), try to verify permission first
       if (directoryHandle) {
@@ -402,6 +414,7 @@ function App() {
         folderPermission={folderPermission}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
+        isSafari={isSafari()}
       />
 
       {/* Reconnection Prompt Banner */}
