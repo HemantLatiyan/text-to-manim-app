@@ -32,5 +32,6 @@ A web application to generate Manim animations from text prompts using Gemini.
 ## Usage
 
 1. Open http://localhost:5173
-2. Enter a prompt in the chat.
-3. Click "Render" to generate the video.
+2. Add your LLM API Key in the option from the sidebar.
+3. Enter a prompt in the chat.
+4. Click "Render" to generate the video.
