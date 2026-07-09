@@ -343,7 +343,7 @@ func HandleEnhance(w http.ResponseWriter, r *http.Request) {
 	defer client.Close()
 
 	// Use a fast model for enhancement
-	modelName := "gemini-2.5-pro"
+	modelName := "gemini-3-flash-preview"
 	if req.Model != "" {
 		modelName = req.Model
 	}
